@@ -69,7 +69,9 @@ public class TodosController {
 
     private static String ownerEmail(OidcUser principal) {
         String email = principal.getEmail();
-        if (email == null || email.isBlank() || email.length() > 255) {
+        if (email == null
+                || email.isBlank()
+                || email.length() > TodoLimits.OWNER_EMAIL_MAX_LENGTH) {
             throw new AccessDeniedException("A usable email claim is required for todo access");
         }
         return email;

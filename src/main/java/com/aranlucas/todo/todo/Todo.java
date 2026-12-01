@@ -16,10 +16,10 @@ public class Todo implements Serializable {
 
     @Id @GeneratedValue private Long id;
 
-    @Column(nullable = false, length = 255)
+    @Column(nullable = false, length = TodoLimits.CONTENT_MAX_LENGTH)
     private String content;
 
-    @Column(nullable = false, length = 255)
+    @Column(nullable = false, length = TodoLimits.OWNER_EMAIL_MAX_LENGTH)
     private String email;
 
     protected Todo() {}

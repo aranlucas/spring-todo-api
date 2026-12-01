@@ -6,4 +6,4 @@ import jakarta.validation.constraints.Size;
 
 public record CreateTodoRequest(
         @Schema(description = "The text of the todo", example = "Ship the API")
-                @NotBlank @Size(max = 255) String content) {}
+                @NotBlank @Size(max = TodoLimits.CONTENT_MAX_LENGTH) String content) {}
