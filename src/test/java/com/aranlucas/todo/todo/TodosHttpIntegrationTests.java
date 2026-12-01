@@ -227,6 +227,19 @@ class TodosHttpIntegrationTests {
         assertOwnerClaimDenied("x".repeat(256));
     }
 
+    @Test
+    void persistsTheUnmodifiedOwnerClaimAtItsLengthLimit() throws Exception {
+        String domain = "@Example.test";
+        String owner = "A".repeat(255 - domain.length()) + domain;
+        String content = "  Preserve surrounding spaces  ";
+
+        long id = createTodo(owner, content);
+
+        var persisted = repository.findById(id).orElseThrow();
+        assertThat(persisted.getEmail()).isEqualTo(owner);
+        assertThat(persisted.getContent()).isEqualTo(content);
+    }
+
     private void assertOwnerClaimDenied(String email) throws Exception {
         var login =
                 oidcLogin()
