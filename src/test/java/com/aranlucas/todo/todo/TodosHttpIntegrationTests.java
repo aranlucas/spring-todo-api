@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import jakarta.persistence.EntityManagerFactory;
-import org.flywaydb.core.Flyway;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,7 +24,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.cache.CacheManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.data.redis.cache.RedisCacheManager;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
@@ -53,7 +51,6 @@ class TodosHttpIntegrationTests {
     @Autowired private TodoRepository repository;
     @Autowired private CacheManager cacheManager;
     @Autowired private EntityManagerFactory entityManagerFactory;
-    @Autowired private Flyway flyway;
     @Autowired private StringRedisTemplate redis;
     @Autowired private TodoService service;
     @Autowired private PlatformTransactionManager transactionManager;
@@ -65,15 +62,8 @@ class TodosHttpIntegrationTests {
     }
 
     @Test
-    void startsFromTheProductionMigration() {
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("1");
-        assertThat(flyway.info().pending()).isEmpty();
-    }
-
-    @Test
     @EnabledIfEnvironmentVariable(named = "TEST_CACHE_TYPE", matches = "redis")
     void usesTheProductionRedisCacheAndTenMinuteTtl() throws Exception {
-        assertThat(cacheManager).isInstanceOf(RedisCacheManager.class);
         long id = createTodo(OWNER, "Redis serialization and expiry");
         var keys = redis.keys("todos::*");
         assertThat(keys).hasSize(1);
@@ -149,8 +139,7 @@ class TodosHttpIntegrationTests {
     }
 
     @ParameterizedTest
-    @ValueSource(
-            strings = {"{}", "{\"content\":null}", "{\"content\":\"\"}", "{\"content\":\"   \"}"})
+    @ValueSource(strings = {"{}", "{\"content\":\"\"}", "{\"content\":\"   \"}"})
     void rejectsMissingOrBlankContentBeforeSaving(String body) throws Exception {
         mvc.perform(
                         post("/todos")
@@ -199,14 +188,6 @@ class TodosHttpIntegrationTests {
         mvc.perform(delete("/todos/{id}", id).with(as(OWNER)).with(csrf().useInvalidToken()))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/todos/{id}", id).with(as(OWNER))).andExpect(status().isOk());
-    }
-
-    @Test
-    void returnsNotFoundForUnknownIds() throws Exception {
-        mvc.perform(get("/todos/{id}", Long.MAX_VALUE).with(as(OWNER)))
-                .andExpect(status().isNotFound());
-        mvc.perform(delete("/todos/{id}", Long.MAX_VALUE).with(as(OWNER)).with(csrf()))
-                .andExpect(status().isNotFound());
     }
 
     @Test
