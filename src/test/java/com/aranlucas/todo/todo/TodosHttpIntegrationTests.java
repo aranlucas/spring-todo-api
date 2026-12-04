@@ -58,7 +58,7 @@ class TodosHttpIntegrationTests {
     @BeforeEach
     void resetTodos() {
         repository.deleteAll();
-        cacheManager.getCache("todos").clear();
+        cacheManager.getCache("todos").invalidate();
     }
 
     @Test
@@ -76,7 +76,7 @@ class TodosHttpIntegrationTests {
     @Test
     void isolatesCachedReadsAndDeletesByOwner() throws Exception {
         long id = createTodo(OWNER, "Private todo");
-        cacheManager.getCache("todos").clear();
+        cacheManager.getCache("todos").invalidate();
         var statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
         assertThat(statistics.isStatisticsEnabled()).isTrue();
         long statementsBeforeFirstRead = statistics.getPrepareStatementCount();
