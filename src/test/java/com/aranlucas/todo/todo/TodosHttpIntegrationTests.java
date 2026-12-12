@@ -10,7 +10,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import jakarta.persistence.EntityManagerFactory;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.hibernate.SessionFactory;
+import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -18,6 +24,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.hibernate.autoconfigure.HibernatePropertiesCustomizer;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -40,11 +47,12 @@ import tools.jackson.databind.ObjectMapper;
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-@Import(TodosHttpIntegrationTests.LocalOidcConfiguration.class)
+@Import(TodosHttpIntegrationTests.LocalTestConfiguration.class)
 class TodosHttpIntegrationTests {
 
     private static final String OWNER = "owner@example.test";
     private static final String OTHER = "other@example.test";
+    private static final ThreadLocal<CountDownLatch> pendingDeletes = new ThreadLocal<>();
 
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper objectMapper;
@@ -102,6 +110,32 @@ class TodosHttpIntegrationTests {
         mvc.perform(delete("/todos/{id}", id).with(as(OWNER)).with(csrf()))
                 .andExpect(status().isNotFound());
         assertThat(repository.count()).isZero();
+    }
+
+    @Test
+    void concurrentDeletesOfOneTodoReturnOneNoContentAndOneNotFound() throws Exception {
+        long id = createTodo(OWNER, "Delete once");
+        var ready = new CountDownLatch(2);
+        Callable<Integer> deleteTodo =
+                () -> {
+                    pendingDeletes.set(ready);
+                    try {
+                        return mvc.perform(delete("/todos/{id}", id).with(as(OWNER)).with(csrf()))
+                                .andReturn()
+                                .getResponse()
+                                .getStatus();
+                    } finally {
+                        pendingDeletes.remove();
+                    }
+                };
+
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var first = executor.submit(deleteTodo);
+            var second = executor.submit(deleteTodo);
+            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(List.of(first.get(), second.get())).containsExactlyInAnyOrder(204, 404);
+        }
+        mvc.perform(get("/todos/{id}", id).with(as(OWNER))).andExpect(status().isNotFound());
     }
 
     @Test
@@ -283,7 +317,28 @@ class TodosHttpIntegrationTests {
     }
 
     @TestConfiguration(proxyBeanMethods = false)
-    static class LocalOidcConfiguration {
+    static class LocalTestConfiguration {
+        // Hold both requests just before their writes, after any preliminary reads.
+        @Bean
+        HibernatePropertiesCustomizer synchronizeDeletes() {
+            StatementInspector inspector =
+                    sql -> {
+                        var ready = pendingDeletes.get();
+                        if (ready != null && sql.startsWith("delete from todos")) {
+                            ready.countDown();
+                            try {
+                                assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+                            } catch (InterruptedException e) {
+                                Thread.currentThread().interrupt();
+                                throw new IllegalStateException(e);
+                            }
+                        }
+                        return sql;
+                    };
+            return properties ->
+                    properties.put("hibernate.session_factory.statement_inspector", inspector);
+        }
+
         @Bean
         ClientRegistrationRepository clientRegistrationRepository() {
             return new InMemoryClientRegistrationRepository(
