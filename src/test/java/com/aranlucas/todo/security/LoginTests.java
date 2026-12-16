@@ -11,6 +11,10 @@ import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jwt.*;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
@@ -20,6 +24,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.*;
 import org.springframework.mock.web.MockHttpSession;
@@ -31,7 +36,9 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.util.UriComponentsBuilder;
 
-@SpringBootTest
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "server.address=127.0.0.1")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class LoginTests {
@@ -150,6 +157,28 @@ class LoginTests {
     }
 
     @Test
+    void protectsSessionCookieWithoutForwardedHeaders(@LocalServerPort int port) throws Exception {
+        var request =
+                HttpRequest.newBuilder(
+                                URI.create(
+                                        "http://127.0.0.1:"
+                                                + port
+                                                + "/oauth2/authorization/sidequest"))
+                        .build();
+        try (var client =
+                HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build()) {
+            var reply = client.send(request, HttpResponse.BodyHandlers.discarding());
+            assertThat(reply.statusCode()).isEqualTo(302);
+            assertThat(reply.headers().allValues("Set-Cookie"))
+                    .anySatisfy(cookie -> {
+                        assertThat(cookie).startsWith("JSESSIONID=");
+                        assertThat(cookie.split("; *"))
+                                .contains("Secure", "HttpOnly", "SameSite=Lax");
+                    });
+        }
+    }
+
+    @Test
     void requiresOwners() {
         assertThatThrownBy(() -> SecurityConfig.owners(" , "))
                 .hasMessageContaining("TODO_OWNER_SUBS");
@@ -160,6 +189,9 @@ class LoginTests {
             strings = {
                 "valid",
                 "issuer",
+                "uppercaseScheme",
+                "defaultPort",
+                "trailingSlash",
                 "aud",
                 "expired",
                 "missingExp",
@@ -185,7 +217,16 @@ class LoginTests {
         var now = Instant.now();
         var claims =
                 new JWTClaimsSet.Builder()
-                        .issuer(scenario.equals("issuer") ? ISSUER + "/other" : ISSUER)
+                        .issuer(
+                                switch (scenario) {
+                                    case "issuer" -> ISSUER + "/other";
+                                    case "uppercaseScheme" ->
+                                            "HTTPS://auth.aranlucas.workers.dev/api/auth";
+                                    case "defaultPort" ->
+                                            "https://auth.aranlucas.workers.dev:443/api/auth";
+                                    case "trailingSlash" -> ISSUER + "/";
+                                    default -> ISSUER;
+                                })
                         .subject("owner-sub")
                         .audience(scenario.equals("aud") ? "other" : "client")
                         .issueTime(Date.from(now.minusSeconds(120)))

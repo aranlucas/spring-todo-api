@@ -12,8 +12,11 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.oauth2.client.oidc.authentication.*;
 import org.springframework.security.oauth2.client.registration.*;
 import org.springframework.security.oauth2.core.*;
+import org.springframework.security.oauth2.core.converter.ClaimTypeConverter;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
+import org.springframework.security.oauth2.jwt.JwtClaimNames;
+import org.springframework.security.oauth2.jwt.JwtClaimValidator;
 import org.springframework.security.oauth2.jwt.JwtDecoderFactory;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.util.Assert;
@@ -57,10 +60,18 @@ public class SecurityConfig {
     JwtDecoderFactory<ClientRegistration> idTokens() {
         var factory = new OidcIdTokenDecoderFactory();
         factory.setJwsAlgorithmResolver(client -> SignatureAlgorithm.RS256);
+        // Spring's default URL conversion normalizes the scheme before validators see it.
+        factory.setClaimTypeConverterFactory(client -> {
+            var converters =
+                    new HashMap<>(OidcIdTokenDecoderFactory.createDefaultClaimTypeConverters());
+            converters.remove(JwtClaimNames.ISS);
+            return new ClaimTypeConverter(converters);
+        });
         factory.setJwtValidatorFactory(client -> {
             var validator = new OidcIdTokenValidator(client);
             validator.setClockSkew(Duration.ZERO);
-            return validator;
+            return new DelegatingOAuth2TokenValidator<>(
+                    new JwtClaimValidator<>(JwtClaimNames.ISS, ISSUER::equals), validator);
         });
         return factory;
     }
