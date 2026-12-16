@@ -18,6 +18,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -47,6 +48,7 @@ class LoginTests {
     static RSAKey key;
     static volatile String response;
     static volatile String userInfoSub;
+    static final AtomicInteger userInfoCalls = new AtomicInteger();
     static final String DEV = "https://todo-dev.example.com";
     static final String CALLBACK = "/login/oauth2/code/sidequest";
     @Autowired MockMvc mvc;
@@ -80,6 +82,7 @@ class LoginTests {
                                 } else payload = response;
                             }
                             case "/userinfo" -> {
+                                userInfoCalls.incrementAndGet();
                                 if (!"Bearer opaque".equals(authorization)) {
                                     status = 401;
                                     payload = "{\"error\":\"invalid_token\"}";
@@ -203,6 +206,52 @@ class LoginTests {
                 "mismatch"
             })
     void verifiesCodeFlow(String scenario) throws Exception {
+        var loggedInSession = login(scenario, "openid profile email");
+        if (scenario.equals("valid")) {
+            var context =
+                    (SecurityContext)
+                            loggedInSession.getAttribute(
+                                    HttpSessionSecurityContextRepository
+                                            .SPRING_SECURITY_CONTEXT_KEY);
+            assertThat(context).isNotNull();
+            var principal = (OidcUser) context.getAuthentication().getPrincipal();
+            assertThat(principal.getIdToken().getClaims()).doesNotContainKeys("email", "name");
+            assertThat(principal.getEmail()).isEqualTo("owner@example.test");
+            assertThat(principal.getFullName()).isEqualTo("Test Owner");
+        }
+        mvc.perform(get("/todos").session(loggedInSession))
+                .andExpect(
+                        scenario.equals("valid") ? status().isOk() : status().is3xxRedirection());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"profile email", "openid email", "openid profile"})
+    void rejectsIncompleteGrantBeforeUserInfo(String granted) throws Exception {
+        int before = userInfoCalls.get();
+        var session = login("valid", granted);
+        assertThat(userInfoCalls.get()).isEqualTo(before);
+        mvc.perform(get("/todos").session(session)).andExpect(status().is3xxRedirection());
+    }
+
+    @Test
+    void onlyMatchedUserInfoSuppliesProfileClaims() throws Exception {
+        var session = login("conflict", "openid profile email");
+        mvc.perform(get("/todos").session(session)).andExpect(status().isOk());
+        var context =
+                (SecurityContext)
+                        session.getAttribute(
+                                HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
+        var user = (OidcUser) context.getAuthentication().getPrincipal();
+        assertThat(user.getIdToken().getEmail()).isEqualTo("id-token@example.test");
+        assertThat(user.getIdToken().getSubject()).isEqualTo("owner-sub");
+        assertThat(user.getEmail()).isEqualTo("owner@example.test");
+        assertThat(user.getFullName()).isEqualTo("Test Owner");
+        assertThat(user.getEmailVerified()).isTrue();
+        assertThat(user.getPicture()).isNull();
+        assertThat(user.getAttributes()).doesNotContainKey("picture");
+    }
+
+    private MockHttpSession login(String scenario, String granted) throws Exception {
         var session = new MockHttpSession();
         var start =
                 mvc.perform(get(DEV + ":443/oauth2/authorization/sidequest").session(session))
@@ -246,6 +295,15 @@ class LoginTests {
                                                         params.getFirst("nonce"),
                                                         StandardCharsets.UTF_8))
                         .build();
+        if (scenario.equals("conflict")) {
+            claims =
+                    new JWTClaimsSet.Builder(claims)
+                            .claim("email", "id-token@example.test")
+                            .claim("email_verified", false)
+                            .claim("name", "Token Name")
+                            .claim("picture", "https://example.test/token.png")
+                            .build();
+        }
         var jwt =
                 new SignedJWT(
                         new JWSHeader.Builder(
@@ -261,6 +319,9 @@ class LoginTests {
         userInfoSub = scenario.equals("mismatch") ? "other-sub" : "owner-sub";
         response =
                 "{\"access_token\":\"opaque\",\"token_type\":\"Bearer\""
+                        + ",\"scope\":\""
+                        + granted
+                        + "\""
                         + (scenario.equals("missingToken")
                                 ? ""
                                 : ",\"id_token\":\"" + jwt.serialize() + "\"")
@@ -276,21 +337,6 @@ class LoginTests {
                                                         params.getFirst("state"),
                                                         StandardCharsets.UTF_8)))
                         .andReturn();
-        var loggedInSession = (MockHttpSession) callback.getRequest().getSession();
-        if (scenario.equals("valid")) {
-            var context =
-                    (SecurityContext)
-                            loggedInSession.getAttribute(
-                                    HttpSessionSecurityContextRepository
-                                            .SPRING_SECURITY_CONTEXT_KEY);
-            assertThat(context).isNotNull();
-            var principal = (OidcUser) context.getAuthentication().getPrincipal();
-            assertThat(principal.getIdToken().getClaims()).doesNotContainKeys("email", "name");
-            assertThat(principal.getEmail()).isEqualTo("owner@example.test");
-            assertThat(principal.getFullName()).isEqualTo("Test Owner");
-        }
-        mvc.perform(get("/todos").session(loggedInSession))
-                .andExpect(
-                        scenario.equals("valid") ? status().isOk() : status().is3xxRedirection());
+        return (MockHttpSession) callback.getRequest().getSession();
     }
 }

@@ -10,7 +10,10 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.oauth2.client.oidc.authentication.*;
+import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserRequest;
+import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserService;
 import org.springframework.security.oauth2.client.registration.*;
+import org.springframework.security.oauth2.client.userinfo.OAuth2UserService;
 import org.springframework.security.oauth2.core.*;
 import org.springframework.security.oauth2.core.converter.ClaimTypeConverter;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
@@ -76,6 +79,23 @@ public class SecurityConfig {
         return factory;
     }
 
+    private static OAuth2UserService<OidcUserRequest, OidcUser> sidequestUsers() {
+        var delegate = new OidcUserService();
+        return request -> {
+            if (!request.getAccessToken()
+                    .getScopes()
+                    .containsAll(request.getClientRegistration().getScopes())) {
+                throw new OAuth2AuthenticationException(
+                        new OAuth2Error(OAuth2ErrorCodes.INVALID_SCOPE));
+            }
+            var verified = delegate.loadUser(request);
+            if (verified.getUserInfo() == null) {
+                throw new OAuth2AuthenticationException(new OAuth2Error("missing_user_info"));
+            }
+            return new SidequestUser(verified);
+        };
+    }
+
     static Set<String> owners(String configured) {
         Set<String> result = new HashSet<>();
         for (String sub : configured.split(",")) {
@@ -110,7 +130,8 @@ public class SecurityConfig {
                                                                 instanceof OidcUser user
                                                         && allowed.contains(
                                                                 user.getIdToken().getSubject()))))
-                .oauth2Login(Customizer.withDefaults())
+                .oauth2Login(login ->
+                        login.userInfoEndpoint(info -> info.oidcUserService(sidequestUsers())))
                 .logout(Customizer.withDefaults());
         return http.build();
     }
