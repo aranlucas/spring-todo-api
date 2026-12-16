@@ -33,10 +33,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
-import org.springframework.security.oauth2.client.registration.ClientRegistration;
-import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
-import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository;
-import org.springframework.security.oauth2.core.AuthorizationGrantType;
+import org.springframework.security.oauth2.core.oidc.OidcIdToken;
+import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -50,8 +48,8 @@ import tools.jackson.databind.ObjectMapper;
 @Import(TodosHttpIntegrationTests.LocalTestConfiguration.class)
 class TodosHttpIntegrationTests {
 
-    private static final String OWNER = "owner@example.test";
-    private static final String OTHER = "other@example.test";
+    private static final String OWNER = "owner-sub";
+    private static final String OTHER = "other-sub";
     private static final ThreadLocal<CountDownLatch> pendingDeletes = new ThreadLocal<>();
 
     @Autowired private MockMvc mvc;
@@ -66,14 +64,14 @@ class TodosHttpIntegrationTests {
     @BeforeEach
     void resetTodos() {
         repository.deleteAll();
-        cacheManager.getCache("todos").invalidate();
+        cacheManager.getCache("todosBySub").invalidate();
     }
 
     @Test
     @EnabledIfEnvironmentVariable(named = "TEST_CACHE_TYPE", matches = "redis")
     void usesTheProductionRedisCacheAndTenMinuteTtl() throws Exception {
         long id = createTodo(OWNER, "Redis serialization and expiry");
-        var keys = redis.keys("todos::*");
+        var keys = redis.keys("todosBySub::*");
         assertThat(keys).hasSize(1);
         assertThat(redis.getExpire(keys.iterator().next())).isBetween(590L, 600L);
         mvc.perform(get("/todos/{id}", id).with(as(OWNER)))
@@ -84,7 +82,7 @@ class TodosHttpIntegrationTests {
     @Test
     void isolatesCachedReadsAndDeletesByOwner() throws Exception {
         long id = createTodo(OWNER, "Private todo");
-        cacheManager.getCache("todos").invalidate();
+        cacheManager.getCache("todosBySub").invalidate();
         var statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
         assertThat(statistics.isStatisticsEnabled()).isTrue();
         long statementsBeforeFirstRead = statistics.getPrepareStatementCount();
@@ -233,8 +231,13 @@ class TodosHttpIntegrationTests {
     @ParameterizedTest(name = "rejectsUnusableOwnerClaims[{index}]")
     @NullAndEmptySource
     @ValueSource(strings = {"   ", "\t"})
-    void rejectsUnusableOwnerClaims(String email) throws Exception {
-        assertOwnerClaimDenied(email);
+    void rejectsUnusableOwnerClaims(String sub) throws Exception {
+        assertOwnerClaimDenied(sub);
+    }
+
+    @Test
+    void rejectsUnlistedSubjectEvenWithOwnerEmail() throws Exception {
+        assertOwnerClaimDenied("outsider");
     }
 
     @Test
@@ -244,26 +247,22 @@ class TodosHttpIntegrationTests {
 
     @Test
     void persistsTheUnmodifiedOwnerClaimAtItsLengthLimit() throws Exception {
-        String domain = "@Example.test";
-        String owner = "A".repeat(255 - domain.length()) + domain;
+        String owner = "A".repeat(255);
         String content = "  Preserve surrounding spaces  ";
 
         long id = createTodo(owner, content);
 
         var persisted = repository.findById(id).orElseThrow();
-        assertThat(persisted.getEmail()).isEqualTo(owner);
+        assertThat(persisted.getOwnerSub()).isEqualTo(owner);
         assertThat(persisted.getContent()).isEqualTo(content);
     }
 
-    private void assertOwnerClaimDenied(String email) throws Exception {
+    private void assertOwnerClaimDenied(String sub) throws Exception {
+        var token = OidcIdToken.withTokenValue("test").claim("email", OWNER);
+        if (sub != null) token.subject(sub);
         var login =
                 oidcLogin()
-                        .idToken(token -> {
-                            token.subject("subject-without-usable-email");
-                            if (email != null) {
-                                token.claim("email", email);
-                            }
-                        });
+                        .oidcUser(new DefaultOidcUser(java.util.List.of(), token.build(), "email"));
         mvc.perform(get("/todos").with(login)).andExpect(status().isForbidden());
         mvc.perform(get("/todos/42").with(login)).andExpect(status().isForbidden());
         mvc.perform(delete("/todos/42").with(login).with(csrf())).andExpect(status().isForbidden());
@@ -312,8 +311,8 @@ class TodosHttpIntegrationTests {
         return objectMapper.readTree(response).get("id").asLong();
     }
 
-    private static RequestPostProcessor as(String email) {
-        return oidcLogin().idToken(token -> token.subject(email).claim("email", email));
+    private static RequestPostProcessor as(String sub) {
+        return oidcLogin().idToken(token -> token.subject(sub).claim("email", "same@example.test"));
     }
 
     @TestConfiguration(proxyBeanMethods = false)
@@ -337,23 +336,6 @@ class TodosHttpIntegrationTests {
                     };
             return properties ->
                     properties.put("hibernate.session_factory.statement_inspector", inspector);
-        }
-
-        @Bean
-        ClientRegistrationRepository clientRegistrationRepository() {
-            return new InMemoryClientRegistrationRepository(
-                    ClientRegistration.withRegistrationId("auth0")
-                            .clientId("local-test-client")
-                            .clientSecret("local-test-secret")
-                            .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
-                            .redirectUri("{baseUrl}/login/oauth2/code/{registrationId}")
-                            .scope("openid", "profile", "email")
-                            .authorizationUri("http://auth0.invalid/authorize")
-                            .tokenUri("http://auth0.invalid/token")
-                            .jwkSetUri("http://auth0.invalid/jwks")
-                            .userInfoUri("http://auth0.invalid/userinfo")
-                            .userNameAttributeName("sub")
-                            .build());
         }
     }
 }

@@ -19,14 +19,14 @@ public class Todo implements Serializable {
     @Column(nullable = false, length = TodoLimits.CONTENT_MAX_LENGTH)
     private String content;
 
-    @Column(nullable = false, length = TodoLimits.OWNER_EMAIL_MAX_LENGTH)
-    private String email;
+    @Column(nullable = false, length = TodoLimits.OWNER_SUB_MAX_LENGTH)
+    private String ownerSub;
 
     protected Todo() {}
 
-    public Todo(String content, String email) {
+    public Todo(String content, String ownerSub) {
         this.content = content;
-        this.email = email;
+        this.ownerSub = ownerSub;
     }
 
     public Long getId() {
@@ -37,7 +37,7 @@ public class Todo implements Serializable {
         return content;
     }
 
-    public String getEmail() {
-        return email;
+    public String getOwnerSub() {
+        return ownerSub;
     }
 }

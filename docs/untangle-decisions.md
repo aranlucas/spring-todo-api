@@ -1,5 +1,7 @@
 # Untangle decision log — 2026-11-06
 
+Historical snapshot. The [subject migration](operations.md#move-existing-todos) supersedes the email ownership policy below.
+
 ## Scope and baseline inventory (before edits)
 
 Read all tracked application, test, build, CI, deployment and documentation files,

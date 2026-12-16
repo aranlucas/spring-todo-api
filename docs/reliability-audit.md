@@ -1,5 +1,7 @@
 # Correctness and reliability audit — 2026-11-06
 
+Historical snapshot. The [subject migration](operations.md#move-existing-todos) supersedes the email ownership policy below.
+
 ## Inventory before implementation
 
 Baseline: current remote default `844e304`; isolated worktree clean. Read all tracked

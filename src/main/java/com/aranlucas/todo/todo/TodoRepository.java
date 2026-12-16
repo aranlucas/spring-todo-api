@@ -9,11 +9,11 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface TodoRepository extends JpaRepository<Todo, Long> {
 
-    Page<Todo> findByEmail(String email, Pageable pageable);
+    Page<Todo> findByOwnerSub(String ownerSub, Pageable pageable);
 
-    Optional<Todo> findByIdAndEmail(Long id, String email);
+    Optional<Todo> findByIdAndOwnerSub(Long id, String ownerSub);
 
     @Modifying
-    @Query("delete from Todo t where t.id = :id and t.email = :email")
-    int deleteByIdAndEmail(Long id, String email);
+    @Query("delete from Todo t where t.id = :id and t.ownerSub = :ownerSub")
+    int deleteByIdAndOwnerSub(Long id, String ownerSub);
 }
