@@ -228,7 +228,7 @@ class TodosHttpIntegrationTests {
                 .andExpect(status().isBadRequest());
     }
 
-    @ParameterizedTest(name = "rejectsUnusableOwnerClaims[{index}]")
+    @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {"   ", "\t"})
     void rejectsUnusableOwnerClaims(String sub) throws Exception {
