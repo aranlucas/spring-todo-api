@@ -19,26 +19,26 @@ public class TodoService {
     }
 
     @Transactional(readOnly = true)
-    public Page<Todo> findAll(String email, Pageable pageable) {
-        return todoRepository.findByEmail(email, pageable);
+    public Page<Todo> findAll(String ownerSub, Pageable pageable) {
+        return todoRepository.findByOwnerSub(ownerSub, pageable);
     }
 
     @Transactional
-    @CachePut(cacheNames = "todos", key = "{#result.email, #result.id}")
-    public Todo create(String content, String email) {
-        return todoRepository.save(new Todo(content, email));
+    @CachePut(cacheNames = "todosBySub", key = "{#result.ownerSub, #result.id}")
+    public Todo create(String content, String ownerSub) {
+        return todoRepository.save(new Todo(content, ownerSub));
     }
 
     @Transactional(readOnly = true)
-    @Cacheable(cacheNames = "todos", key = "{#email, #id}")
-    public Optional<Todo> findById(Long id, String email) {
-        return todoRepository.findByIdAndEmail(id, email);
+    @Cacheable(cacheNames = "todosBySub", key = "{#ownerSub, #id}")
+    public Optional<Todo> findById(Long id, String ownerSub) {
+        return todoRepository.findByIdAndOwnerSub(id, ownerSub);
     }
 
     @Transactional
-    @CacheEvict(cacheNames = "todos", key = "{#email, #id}")
-    public void deleteById(Long id, String email) {
-        if (todoRepository.deleteByIdAndEmail(id, email) == 0) {
+    @CacheEvict(cacheNames = "todosBySub", key = "{#ownerSub, #id}")
+    public void deleteById(Long id, String ownerSub) {
+        if (todoRepository.deleteByIdAndOwnerSub(id, ownerSub) == 0) {
             throw new TodoNotFoundException(id);
         }
     }

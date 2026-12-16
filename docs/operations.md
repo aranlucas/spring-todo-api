@@ -2,9 +2,18 @@
 
 ## Deployment
 
-Provision PostgreSQL, Redis, and an Auth0 OIDC client, then set the variables in
-[dev.properties.example](../dev.properties.example) through the host's secret store.
-Register the deployment's `/login/oauth2/code/auth0` URL as an Auth0 callback.
+Provision PostgreSQL and Redis. At [the shared operator console](https://auth.aranlucas.workers.dev/account/operator)
+create a confidential web client per environment with authorization code, PKCE
+(S256), client_secret_basic and scopes `openid profile email`. Register the exact
+Spring callback `<origin>/login/oauth2/code/sidequest`. POST /logout ends only
+the local session. No provider logout URL or API resource is required.
+
+Set [the required variables](../dev.properties.example) in the host secret store.
+Use the issued `SIDEQUEST_CLIENT_ID` and `SIDEQUEST_CLIENT_SECRET`. Set
+`TODO_OWNER_SUBS` to the existing personal account's shared user ID (comma-separated
+for multiple owners). Empty lists fail startup. Sign-up is closed. Each owner sees
+only their own records. The issuer is fixed at
+`https://auth.aranlucas.workers.dev/api/auth` and only RS256 is accepted.
 
 [nixpacks.toml](../nixpacks.toml) selects Java 21 and starts
 `build/libs/spring-todo-api.jar` on the host-provided `PORT`; without it the app
@@ -27,7 +36,7 @@ authentication. Retain access controls when exposing additional endpoints.
 ## Schema changes and recovery
 
 Add versioned migrations under `src/main/resources/db/migration` (next:
-`V2__description.sql`). Hibernate validates the schema; do not switch to automatic
+`V3__description.sql`). Hibernate validates the schema; do not switch to automatic
 schema updates to bypass a migration failure. Run `./gradlew check` before deployment.
 
 `baseline-on-migrate` is enabled at version 1: a nonempty database without Flyway
@@ -44,3 +53,28 @@ backup restore; redeploying an older JAR does not reverse migrations.
 On startup failure, distinguish Flyway history/checksum errors from Hibernate schema
 validation errors. Inspect the failure and current schema before changing migration
 history. Avoid verbose security or SQL logs containing credentials or personal data.
+
+## Move existing todos
+
+Back up the database and stop old writers before V2. Test on an isolated copy first.
+V2 adds owner_sub and keeps the legacy email for reconciliation. Unmapped records
+stay invisible. New records have no email. Old Redis entries expire separately.
+Do not roll back to an email-based build after new writes.
+
+After Flyway V2, prepare a private UTF-8 file outside the checkout with one line
+per distinct legacy email, exact email then a tab then the verified shared user ID,
+without a header. Independently confirm the owner in the operator console. Never
+infer ownership from the current email claim. Export `TODO_MAPPING_FILE` (absolute
+path), `TODO_OWNER_SUBS`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`
+and `SPRING_DATASOURCE_PASSWORD` in the shell. The task does not load dev.properties.
+
+```sh
+./gradlew mapOwners
+./gradlew mapOwners --args=--apply
+./gradlew mapOwners
+```
+
+The first run rolls back. Review the count before applying. Missing or extra
+emails, duplicate sources or targets, unlisted subjects and conflicting previous
+assignments abort the transaction. The final run should report zero changes.
+Keep the same complete mapping for retries. Secure or remove the local file afterwards.

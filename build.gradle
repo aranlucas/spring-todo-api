@@ -100,3 +100,8 @@ spotless {
 		formatAnnotations()
 	}
 }
+
+tasks.register('mapOwners', JavaExec) {
+	classpath = sourceSets.test.runtimeClasspath
+	mainClass = 'com.aranlucas.todo.security.MapOwners'
+}

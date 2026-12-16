@@ -83,6 +83,8 @@ jobs:
           TEST_CACHE_TYPE: redis
           TEST_REDIS_URL: redis://localhost:6379/15
         run: |
+          # Exercise the historical email regressions against their original fixtures and model.
+          git restore --source=c1c56b786161c94fc3f2994fc8da553a8d5b2a0e -- src/main/java src/main/resources/application.yml src/test
           git show 844e3041f31d8f1e4004e0b906c9b04cd438ef94:src/main/java/com/aranlucas/todo/config/CacheConfig.java > src/main/java/com/aranlucas/todo/config/CacheConfig.java
           git show 844e3041f31d8f1e4004e0b906c9b04cd438ef94:src/main/java/com/aranlucas/todo/todo/TodosController.java > src/main/java/com/aranlucas/todo/todo/TodosController.java
           if ./gradlew test --tests '*TodosHttpIntegrationTests.rejectsUnknownSortProperties' --tests '*TodosHttpIntegrationTests.rejectsUnusableOwnerClaims' --tests '*TodosHttpIntegrationTests.rolledBackCreationCannotBeReadFromCache' --rerun-tasks; then

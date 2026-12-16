@@ -15,16 +15,9 @@ spring:
   data:
     redis:
       url: ${TEST_REDIS_URL:redis://localhost:6379}
-  security:
-    oauth2:
-      client:
-        registration:
-          auth0:
-            client-id: local-test-client
-            client-secret: local-test-secret
-        provider:
-          auth0:
-            issuer-uri: http://auth0.invalid
+SIDEQUEST_CLIENT_ID: local-test-client
+SIDEQUEST_CLIENT_SECRET: local-test-secret
+TODO_OWNER_SUBS: owner-sub,other-sub,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 logging:
   level:
     org.hibernate.stat: OFF
