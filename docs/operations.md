@@ -5,7 +5,8 @@
 Provision PostgreSQL and Redis. At [the shared operator console](https://auth.aranlucas.workers.dev/account/operator)
 create a confidential web client per environment with authorization code, PKCE
 (S256), client_secret_basic and scopes `openid profile email`. Register the exact
-Spring callback `<origin>/login/oauth2/code/sidequest`. POST /logout ends only
+Spring callback `<origin>/login/oauth2/code/sidequest`. Every web origin must
+use HTTPS and a non-loopback host, including [local development](../README.md#run-locally). POST /logout ends only
 the local session. No provider logout URL or API resource is required.
 
 Set [the required variables](../dev.properties.example) in the host secret store.
@@ -13,7 +14,10 @@ Use the issued `SIDEQUEST_CLIENT_ID` and `SIDEQUEST_CLIENT_SECRET`. Set
 `TODO_OWNER_SUBS` to the existing personal account's shared user ID (comma-separated
 for multiple owners). Empty lists fail startup. Sign-up is closed. Each owner sees
 only their own records. The issuer is fixed at
-`https://auth.aranlucas.workers.dev/api/auth` and only RS256 is accepted.
+`https://auth.aranlucas.workers.dev/api/auth` and only RS256 is accepted. Spring exchanges the code with HTTP Basic, validates
+the ID token, then fetches profile claims from `/api/auth/oauth2/userinfo` with
+the access token. A mismatched UserInfo subject fails login. Only the verified
+ID token subject determines ownership.
 
 [nixpacks.toml](../nixpacks.toml) selects Java 21 and starts
 `build/libs/spring-todo-api.jar` on the host-provided `PORT`; without it the app
@@ -64,7 +68,8 @@ Do not roll back to an email-based build after new writes.
 After Flyway V2, prepare a private UTF-8 file outside the checkout with one line
 per distinct legacy email, exact email then a tab then the verified shared user ID,
 without a header. Independently confirm the owner in the operator console. Never
-infer ownership from the current email claim. Export `TODO_MAPPING_FILE` (absolute
+infer ownership from the current email claim. Mapping reads only the file,
+allowlist and database. It requires no login or token claims. Export `TODO_MAPPING_FILE` (absolute
 path), `TODO_OWNER_SUBS`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`
 and `SPRING_DATASOURCE_PASSWORD` in the shell. The task does not load dev.properties.
 

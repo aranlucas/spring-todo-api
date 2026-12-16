@@ -13,11 +13,15 @@ cp dev.properties.example dev.properties
 make dev
 ```
 
-`make dev` runs the Gradle `bootRun` task through Portless. Register
-`https://spring-todo-api.localhost/login/oauth2/code/sidequest` as the shared OIDC callback.
-The API is at `https://spring-todo-api.localhost`; sign in via `/oauth2/authorization/sidequest`.
-Without Portless, run `./gradlew bootRun` and register the callback at
-`http://localhost:8080/login/oauth2/code/sidequest` instead.
+`make dev` runs Spring through Portless. Alternatively run `./gradlew bootRun`.
+For browser sign-in, proxy the local server through a reachable HTTPS origin on a
+non-loopback host you control. The shared provider rejects localhost web callbacks.
+For example, replace `todo-dev.example.com` with your actual development host,
+register `https://todo-dev.example.com/login/oauth2/code/sidequest` on a separate
+confidential web client, and start login at
+`https://todo-dev.example.com/oauth2/authorization/sidequest`.
+Use the same origin throughout and configure trusted forwarded headers as described
+in the [operations guide](docs/operations.md).
 
 ## Configuration
 

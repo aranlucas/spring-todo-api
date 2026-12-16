@@ -11,6 +11,7 @@ import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jwt.*;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
 import org.junit.jupiter.api.*;
@@ -22,7 +23,10 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.*;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.oauth2.client.registration.*;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -35,6 +39,9 @@ class LoginTests {
     static HttpServer server;
     static RSAKey key;
     static volatile String response;
+    static volatile String userInfoSub;
+    static final String DEV = "https://todo-dev.example.com";
+    static final String CALLBACK = "/login/oauth2/code/sidequest";
     @Autowired MockMvc mvc;
 
     @TestConfiguration(proxyBeanMethods = false)
@@ -47,13 +54,43 @@ class LoginTests {
             server.createContext(
                     "/",
                     exchange -> {
-                        byte[] json =
-                                (exchange.getRequestURI().getPath().equals("/jwks")
-                                                ? new JWKSet(key.toPublicJWK()).toString()
-                                                : response)
-                                        .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                        var authorization = exchange.getRequestHeaders().getFirst("Authorization");
+                        String payload;
+                        int status = 200;
+                        switch (exchange.getRequestURI().getPath()) {
+                            case "/jwks" -> payload = new JWKSet(key.toPublicJWK()).toString();
+                            case "/token" -> {
+                                var form =
+                                        new String(
+                                                exchange.getRequestBody().readAllBytes(),
+                                                StandardCharsets.UTF_8);
+                                if (!"POST".equals(exchange.getRequestMethod())
+                                        || !"Basic Y2xpZW50OnNlY3JldA==".equals(authorization)
+                                        || form.contains("client_secret=")
+                                        || form.contains("client_id=")) {
+                                    status = 401;
+                                    payload = "{\"error\":\"invalid_client\"}";
+                                } else payload = response;
+                            }
+                            case "/userinfo" -> {
+                                if (!"Bearer opaque".equals(authorization)) {
+                                    status = 401;
+                                    payload = "{\"error\":\"invalid_token\"}";
+                                } else
+                                    payload =
+                                            """
+                                            {"sub":"%s","email":"owner@example.test","name":"Test Owner","email_verified":true}
+                                            """
+                                                    .formatted(userInfoSub);
+                            }
+                            default -> {
+                                status = 404;
+                                payload = "{}";
+                            }
+                        }
+                        byte[] json = payload.getBytes(StandardCharsets.UTF_8);
                         exchange.getResponseHeaders().set("Content-Type", "application/json");
-                        exchange.sendResponseHeaders(200, json.length);
+                        exchange.sendResponseHeaders(status, json.length);
                         exchange.getResponseBody().write(json);
                         exchange.close();
                     });
@@ -69,6 +106,7 @@ class LoginTests {
                                             ISSUER + "/other",
                                             "id_token_signing_alg_values_supported",
                                             java.util.List.of("RS384")))
+                            .userInfoUri(base + "/userinfo")
                             .tokenUri(base + "/token")
                             .jwkSetUri(base + "/jwks")
                             .build());
@@ -78,6 +116,37 @@ class LoginTests {
     @AfterAll
     static void stop() {
         if (server != null) server.stop(0);
+    }
+
+    @Test
+    void pinsUserInfoEndpoint() {
+        assertThat(
+                        SecurityConfig.registration("client", "secret")
+                                .getProviderDetails()
+                                .getUserInfoEndpoint()
+                                .getUri())
+                .isEqualTo(ISSUER + "/oauth2/userinfo");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {DEV, "https://springboot-java-production-f5e9.up.railway.app"})
+    void redirectsToRegisteredWebCallback(String origin) throws Exception {
+        var redirect =
+                mvc.perform(get(origin + ":443/oauth2/authorization/sidequest"))
+                        .andReturn()
+                        .getResponse()
+                        .getRedirectedUrl();
+        var callback =
+                UriComponentsBuilder.fromUriString(redirect)
+                        .build()
+                        .getQueryParams()
+                        .getFirst("redirect_uri");
+        assertThat(callback).isEqualTo(origin + CALLBACK);
+        var uri = java.net.URI.create(callback);
+        assertThat(uri.getScheme()).isEqualTo("https");
+        assertThat(uri.getHost())
+                .doesNotEndWith(".localhost")
+                .isNotIn("localhost", "127.0.0.1", "[::1]");
     }
 
     @Test
@@ -98,12 +167,13 @@ class LoginTests {
                 "missingNonce",
                 "signature",
                 "RS384",
-                "missingToken"
+                "missingToken",
+                "mismatch"
             })
     void verifiesCodeFlow(String scenario) throws Exception {
         var session = new MockHttpSession();
         var start =
-                mvc.perform(get("/oauth2/authorization/sidequest").session(session))
+                mvc.perform(get(DEV + ":443/oauth2/authorization/sidequest").session(session))
                         .andReturn()
                         .getResponse()
                         .getRedirectedUrl();
@@ -111,8 +181,7 @@ class LoginTests {
         var params = UriComponentsBuilder.fromUriString(start).build().getQueryParams();
         assertThat(params.getFirst("code_challenge")).isNotBlank();
         assertThat(params.getFirst("code_challenge_method")).isEqualTo("S256");
-        assertThat(params.getFirst("redirect_uri"))
-                .isEqualTo("http://localhost/login/oauth2/code/sidequest");
+        assertThat(params.getFirst("redirect_uri")).isEqualTo(DEV + CALLBACK);
         var now = Instant.now();
         var claims =
                 new JWTClaimsSet.Builder()
@@ -134,7 +203,7 @@ class LoginTests {
                                                 ? "bad"
                                                 : java.net.URLDecoder.decode(
                                                         params.getFirst("nonce"),
-                                                        java.nio.charset.StandardCharsets.UTF_8))
+                                                        StandardCharsets.UTF_8))
                         .build();
         var jwt =
                 new SignedJWT(
@@ -148,6 +217,7 @@ class LoginTests {
         jwt.sign(
                 new RSASSASigner(
                         scenario.equals("signature") ? new RSAKeyGenerator(2048).generate() : key));
+        userInfoSub = scenario.equals("mismatch") ? "other-sub" : "owner-sub";
         response =
                 "{\"access_token\":\"opaque\",\"token_type\":\"Bearer\""
                         + (scenario.equals("missingToken")
@@ -156,16 +226,29 @@ class LoginTests {
                         + "}";
         var callback =
                 mvc.perform(
-                                get("/login/oauth2/code/sidequest")
+                                get(DEV + ":443" + CALLBACK)
                                         .session(session)
                                         .param("code", "test")
                                         .param(
                                                 "state",
                                                 java.net.URLDecoder.decode(
                                                         params.getFirst("state"),
-                                                        java.nio.charset.StandardCharsets.UTF_8)))
+                                                        StandardCharsets.UTF_8)))
                         .andReturn();
-        mvc.perform(get("/todos").session((MockHttpSession) callback.getRequest().getSession()))
+        var loggedInSession = (MockHttpSession) callback.getRequest().getSession();
+        if (scenario.equals("valid")) {
+            var context =
+                    (SecurityContext)
+                            loggedInSession.getAttribute(
+                                    HttpSessionSecurityContextRepository
+                                            .SPRING_SECURITY_CONTEXT_KEY);
+            assertThat(context).isNotNull();
+            var principal = (OidcUser) context.getAuthentication().getPrincipal();
+            assertThat(principal.getIdToken().getClaims()).doesNotContainKeys("email", "name");
+            assertThat(principal.getEmail()).isEqualTo("owner@example.test");
+            assertThat(principal.getFullName()).isEqualTo("Test Owner");
+        }
+        mvc.perform(get("/todos").session(loggedInSession))
                 .andExpect(
                         scenario.equals("valid") ? status().isOk() : status().is3xxRedirection());
     }

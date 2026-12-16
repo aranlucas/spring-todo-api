@@ -47,6 +47,8 @@ public class SecurityConfig {
                 .issuerUri(ISSUER)
                 .authorizationUri(ISSUER + "/oauth2/authorize")
                 .tokenUri(ISSUER + "/oauth2/token")
+                .userInfoUri(ISSUER + "/oauth2/userinfo")
+                .userNameAttributeName("sub")
                 .jwkSetUri(ISSUER + "/jwks")
                 .build();
     }

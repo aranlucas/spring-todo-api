@@ -16,11 +16,11 @@ Swagger UI (`/swagger-ui.html`) and OpenAPI (`/v3/api-docs`) are public.
 Todo responses contain `id` and `content`, never the owner's subject. List responses
 place those records in `content` alongside pagination metadata.
 
-For a read using an existing session cookie jar:
+For a read using an existing session cookie jar, substitute your HTTPS development host.
 
 ```shell
 curl --cookie cookies.txt \
-  'https://spring-todo-api.localhost/todos?page=0&size=20&sort=id,asc'
+  'https://todo-dev.example.com/todos?page=0&size=20&sort=id,asc'
 ```
 
 ## Security requirements
