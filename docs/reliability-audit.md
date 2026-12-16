@@ -53,9 +53,8 @@ JUnit HTTP protocol regressions rather than introducing a UI or npm runtime.
 
 Add HTTP regressions denying unusable owner claims, with no rows saved, and a
 transaction rollback regression proving a created record cannot survive in cache.
-Keep all existing tests. CI runs regressions against H2 and real PostgreSQL/Redis,
-and separately replays the regressions against baseline application sources to
-prove they catch the defects. Independent review must challenge findings and fixes.
+CI runs the current tests against H2 and repeats the HTTP suite with PostgreSQL
+and Redis. The one-time baseline replay results are recorded below.
 
 ## Independent review and additional finding
 
