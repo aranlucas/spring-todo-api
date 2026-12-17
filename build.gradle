@@ -4,10 +4,10 @@ buildscript {
 			classpath('org.apache.commons:commons-lang3:3.22.0') {
 				because 'Fix GHSA-j288-q9x7-2f5v in the build plugin classpath'
 			}
-			classpath('tools.jackson.core:jackson-core:3.3.0') {
+			classpath('tools.jackson.core:jackson-core:3.3.1') {
 				because 'Use the patched Jackson parser in Spring Boot build tooling'
 			}
-			classpath('tools.jackson.core:jackson-databind:3.3.0') {
+			classpath('tools.jackson.core:jackson-databind:3.3.1') {
 				because 'Use the patched Jackson databind in Spring Boot build tooling'
 			}
 		}
@@ -41,7 +41,7 @@ repositories {
 dependencies {
 	developmentOnly 'org.springframework.boot:spring-boot-devtools'
 	implementation 'org.flywaydb:flyway-database-postgresql'
-	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1'
+	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.0'
 	implementation 'org.springframework.boot:spring-boot-starter-actuator'
 	implementation 'org.springframework.boot:spring-boot-starter-cache'
 	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
