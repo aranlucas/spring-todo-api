@@ -47,7 +47,7 @@ TEST_DATABASE_USERNAME=todo_test \
 TEST_DATABASE_PASSWORD=local-test-only \
 TEST_CACHE_TYPE=redis \
 TEST_REDIS_URL=redis://localhost:6379/15 \
-./gradlew test --tests '*TodosHttpIntegrationTests' --rerun-tasks
+./gradlew httpTest
 ```
 
 Use an empty, dedicated test database and Redis database: the suite migrates the

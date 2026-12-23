@@ -18,15 +18,15 @@ plugins {
 	id 'java'
 	id 'com.diffplug.spotless' version '8.12.0'
 	id 'io.spring.dependency-management' version '1.1.7'
-	id 'org.springframework.boot' version '4.2.0'
+	id 'org.springframework.boot' version '4.2.1'
 }
 
 group = 'com.aranlucas'
 version = '1.0.0-SNAPSHOT'
 
 // Keep the Jackson families aligned on patched releases until Spring Boot includes them.
-ext['jackson-2-bom.version'] = '2.22.4'
-ext['jackson-bom.version'] = '3.2.4'
+ext['jackson-2-bom.version'] = '2.23.1'
+ext['jackson-bom.version'] = '3.3.1'
 
 java {
 	toolchain {
@@ -79,6 +79,19 @@ tasks.named('jar') {
 
 tasks.named('test') {
 	useJUnitPlatform()
+}
+
+tasks.register('httpTest', Test) {
+	group = 'verification'
+	description = 'Run the HTTP contracts with the configured test database and cache.'
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+	useJUnitPlatform()
+	filter {
+		includeTestsMatching '*TodosHttpIntegrationTests'
+	}
+	// External database and cache state cannot be inferred from Gradle inputs.
+	outputs.upToDateWhen { false }
 }
 
 spotless {
