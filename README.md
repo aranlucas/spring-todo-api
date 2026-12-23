@@ -31,27 +31,18 @@ keep it ignored and store deployment credentials in the hosting platform's secre
 
 ## Verify
 
-```shell
-./gradlew check bootJar
-```
-
-The default HTTP integration tests use H2 in PostgreSQL mode, the production Flyway
-migration, an in-memory cache, and test OIDC principals; they do not contact shared OIDC.
-CI also runs the HTTP suite against disposable PostgreSQL and Redis services,
-including the Redis serialization and TTL test. To check the HTTP contracts
-against disposable local PostgreSQL and Redis instances:
+Use an installed JDK 21 and a running Docker engine. Gradle does not download the JDK.
+Run the same checks as CI with:
 
 ```shell
-TEST_DATABASE_URL=jdbc:postgresql://localhost:5432/todo_test \
-TEST_DATABASE_USERNAME=todo_test \
-TEST_DATABASE_PASSWORD=local-test-only \
-TEST_CACHE_TYPE=redis \
-TEST_REDIS_URL=redis://localhost:6379/15 \
-./gradlew httpTest
+./gradlew check bootJar httpTest
 ```
 
-Use an empty, dedicated test database and Redis database: the suite migrates the
-database, deletes todo rows, and clears the `todosBySub` cache between tests. With Redis
-enabled, it also checks serialization, owner-scoped cache keys, and the ten-minute TTL.
+`check` runs Spotless and the tests with H2 in PostgreSQL mode and an in-memory cache.
+`bootJar` packages the app. `httpTest` reruns the HTTP contracts with PostgreSQL 17
+and Redis 7 on disposable ports, including Flyway migrations, Redis serialization,
+expiry and rollback checks. Spring Boot starts and stops the containers through
+Testcontainers. Docker is required for this task. No local service credentials or
+`TEST_*` settings are needed. Both suites use test OIDC principals.
 
 Licensed under the [MIT License](LICENSE).

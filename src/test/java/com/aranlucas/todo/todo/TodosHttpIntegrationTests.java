@@ -19,14 +19,16 @@ import org.hibernate.SessionFactory;
 import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.hibernate.autoconfigure.HibernatePropertiesCustomizer;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.cache.CacheManager;
 import org.springframework.context.annotation.Bean;
@@ -40,6 +42,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest
@@ -68,7 +72,7 @@ class TodosHttpIntegrationTests {
     }
 
     @Test
-    @EnabledIfEnvironmentVariable(named = "TEST_CACHE_TYPE", matches = "redis")
+    @EnabledIfSystemProperty(named = "spring.cache.type", matches = "redis")
     void usesTheProductionRedisCacheAndTenMinuteTtl() throws Exception {
         long id = createTodo(OWNER, "Redis serialization and expiry");
         var keys = redis.keys("todosBySub::*");
@@ -277,7 +281,7 @@ class TodosHttpIntegrationTests {
     }
 
     @Test
-    @EnabledIfEnvironmentVariable(named = "TEST_CACHE_TYPE", matches = "redis")
+    @EnabledIfSystemProperty(named = "spring.cache.type", matches = "redis")
     void rolledBackCreationCannotBeReadFromCache() throws Exception {
         Long id =
                 new TransactionTemplate(transactionManager)
@@ -317,6 +321,20 @@ class TodosHttpIntegrationTests {
 
     @TestConfiguration(proxyBeanMethods = false)
     static class LocalTestConfiguration {
+        @Bean
+        @ConditionalOnProperty(name = "spring.cache.type", havingValue = "redis")
+        @ServiceConnection
+        PostgreSQLContainer postgres() {
+            return new PostgreSQLContainer("postgres:17");
+        }
+
+        @Bean
+        @ConditionalOnProperty(name = "spring.cache.type", havingValue = "redis")
+        @ServiceConnection(name = "redis")
+        GenericContainer<?> redis() {
+            return new GenericContainer<>("redis:7").withExposedPorts(6379);
+        }
+
         // Hold both requests just before their writes, after any preliminary reads.
         @Bean
         HibernatePropertiesCustomizer synchronizeDeletes() {
