@@ -36,6 +36,17 @@ public class TodoService {
     }
 
     @Transactional
+    @CachePut(cacheNames = "todosBySub", key = "{#ownerSub, #id}")
+    public Todo setCompleted(Long id, String ownerSub, boolean completed) {
+        Todo todo =
+                todoRepository
+                        .findByIdAndOwnerSub(id, ownerSub)
+                        .orElseThrow(() -> new TodoNotFoundException(id));
+        todo.setCompleted(completed);
+        return todo;
+    }
+
+    @Transactional
     @CacheEvict(cacheNames = "todosBySub", key = "{#ownerSub, #id}")
     public void deleteById(Long id, String ownerSub) {
         if (todoRepository.deleteByIdAndOwnerSub(id, ownerSub) == 0) {
