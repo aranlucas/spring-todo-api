@@ -63,7 +63,12 @@ jobs:
           TEST_DATABASE_PASSWORD: ci-test-only
           TEST_CACHE_TYPE: redis
           TEST_REDIS_URL: redis://localhost:6379/15
-        run: ./gradlew test --tests '*TodosHttpIntegrationTests' --rerun-tasks
+        run: ./gradlew httpTest
+
+      - name: Check that both HTTP test reports survived
+        run: |
+          test -s build/test-results/test/TEST-*.TodosHttpIntegrationTests.xml
+          test -s build/test-results/httpTest/TEST-*.TodosHttpIntegrationTests.xml
 
       - name: Preserve test evidence
         if: always()
