@@ -56,6 +56,8 @@ dependencies {
 	testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
 	testImplementation 'org.springframework.security:spring-security-test'
 	testImplementation 'org.springframework.modulith:spring-modulith-starter-test'
+	testImplementation 'org.springframework.boot:spring-boot-testcontainers'
+	testImplementation 'org.testcontainers:testcontainers-postgresql'
 	testRuntimeOnly 'com.h2database:h2'
 }
 
@@ -77,20 +79,30 @@ tasks.named('jar') {
 	enabled = false
 }
 
+tasks.withType(Test).configureEach {
+	// Keep local dev.properties and caller database settings out of both test suites.
+	workingDir = layout.buildDirectory.get().asFile
+	setEnvironment(environment.findAll { key, value ->
+		key in ['HOME', 'PATH', 'TMPDIR', 'LANG'] || key.startsWith('DOCKER_') || key.startsWith('TESTCONTAINERS_')
+	})
+}
+
 tasks.named('test') {
 	useJUnitPlatform()
 }
 
 tasks.register('httpTest', Test) {
 	group = 'verification'
-	description = 'Run the HTTP contracts with the configured test database and cache.'
+	description = 'Run the HTTP contracts with disposable PostgreSQL and Redis (requires Docker).'
 	testClassesDirs = sourceSets.test.output.classesDirs
 	classpath = sourceSets.test.runtimeClasspath
 	useJUnitPlatform()
+	systemProperty 'spring.cache.type', 'redis'
+	testLogging.exceptionFormat = 'full'
 	filter {
 		includeTestsMatching '*TodosHttpIntegrationTests'
 	}
-	// External database and cache state cannot be inferred from Gradle inputs.
+	// Always exercise fresh containers.
 	outputs.upToDateWhen { false }
 }
 

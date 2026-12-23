@@ -22,6 +22,9 @@ public class Todo implements Serializable {
     @Column(nullable = false, length = TodoLimits.OWNER_SUB_MAX_LENGTH)
     private String ownerSub;
 
+    @Column(nullable = false)
+    private boolean completed;
+
     protected Todo() {}
 
     public Todo(String content, String ownerSub) {
@@ -35,6 +38,14 @@ public class Todo implements Serializable {
 
     public String getContent() {
         return content;
+    }
+
+    public boolean isCompleted() {
+        return completed;
+    }
+
+    void setCompleted(boolean completed) {
+        this.completed = completed;
     }
 
     public String getOwnerSub() {

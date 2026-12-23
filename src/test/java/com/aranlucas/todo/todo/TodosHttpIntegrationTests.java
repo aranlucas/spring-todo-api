@@ -5,6 +5,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -15,31 +16,39 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
+import org.flywaydb.core.Flyway;
 import org.hibernate.SessionFactory;
 import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.hibernate.autoconfigure.HibernatePropertiesCustomizer;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.cache.CacheManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest
@@ -68,7 +77,7 @@ class TodosHttpIntegrationTests {
     }
 
     @Test
-    @EnabledIfEnvironmentVariable(named = "TEST_CACHE_TYPE", matches = "redis")
+    @EnabledIfSystemProperty(named = "spring.cache.type", matches = "redis")
     void usesTheProductionRedisCacheAndTenMinuteTtl() throws Exception {
         long id = createTodo(OWNER, "Redis serialization and expiry");
         var keys = redis.keys("todosBySub::*");
@@ -77,6 +86,65 @@ class TodosHttpIntegrationTests {
         mvc.perform(get("/todos/{id}", id).with(as(OWNER)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content").value("Redis serialization and expiry"));
+    }
+
+    @Test
+    void completesAndReopensWithoutChangingTextOrServingStaleReads() throws Exception {
+        long id = createTodo(OWNER, "Keep this text");
+        for (boolean completed : List.of(true, true, false)) {
+            mvc.perform(completion(id, OWNER, "{\"completed\":" + completed + "}").with(csrf()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.id").value(id))
+                    .andExpect(jsonPath("$.content").value("Keep this text"))
+                    .andExpect(jsonPath("$.completed").value(completed));
+            mvc.perform(get("/todos/{id}", id).with(as(OWNER)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.completed").value(completed));
+            mvc.perform(get("/todos").with(as(OWNER)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content[0].completed").value(completed));
+        }
+    }
+
+    @Test
+    void hidesOtherOwnersTodosAndMissingIdsOnUpdate() throws Exception {
+        long id = createTodo(OWNER, "Private");
+        for (long target : List.of(id, -1L)) {
+            mvc.perform(completion(target, OTHER, "{\"completed\":true}").with(csrf()))
+                    .andExpect(status().isNotFound());
+        }
+        assertThat(repository.findById(id).orElseThrow().isCompleted()).isFalse();
+    }
+
+    @Test
+    void requiresExplicitCompletionState() throws Exception {
+        long id = createTodo(OWNER, "Specify state");
+        for (String body : List.of("{}", "{\"completed\":null}")) {
+            mvc.perform(completion(id, OWNER, body).with(csrf()))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    private MockHttpServletRequestBuilder completion(long id, String owner, String body) {
+        return patch("/todos/{id}", id)
+                .with(as(owner))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body);
+    }
+
+    @Test
+    void migratesExistingTodosAsIncomplete(@Autowired DataSource dataSource) {
+        var migration = Flyway.configure().dataSource(dataSource).schemas("upgrade_test");
+        migration.target("2").load().migrate();
+        var jdbc = new JdbcTemplate(dataSource);
+        jdbc.update(
+                "insert into \"upgrade_test\".todos (id, content, owner_sub) values (1, 'Keep me', 'owner')");
+        migration.target("3").load().migrate();
+        assertThat(
+                        jdbc.queryForObject(
+                                "select completed from \"upgrade_test\".todos where id = 1 and content = 'Keep me' and owner_sub = 'owner'",
+                                Boolean.class))
+                .isFalse();
     }
 
     @Test
@@ -216,6 +284,8 @@ class TodosHttpIntegrationTests {
         assertThat(repository.count()).isZero();
 
         long id = createTodo(OWNER, "Keep me");
+        mvc.perform(completion(id, OWNER, "{\"completed\":true}"))
+                .andExpect(status().isForbidden());
         mvc.perform(delete("/todos/{id}", id).with(as(OWNER))).andExpect(status().isForbidden());
         mvc.perform(delete("/todos/{id}", id).with(as(OWNER)).with(csrf().useInvalidToken()))
                 .andExpect(status().isForbidden());
@@ -277,7 +347,7 @@ class TodosHttpIntegrationTests {
     }
 
     @Test
-    @EnabledIfEnvironmentVariable(named = "TEST_CACHE_TYPE", matches = "redis")
+    @EnabledIfSystemProperty(named = "spring.cache.type", matches = "redis")
     void rolledBackCreationCannotBeReadFromCache() throws Exception {
         Long id =
                 new TransactionTemplate(transactionManager)
@@ -303,6 +373,7 @@ class TodosHttpIntegrationTests {
                                                 objectMapper.writeValueAsString(
                                                         new CreateTodoRequest(content))))
                         .andExpect(status().isCreated())
+                        .andExpect(jsonPath("$.completed").value(false))
                         .andExpect(jsonPath("$.content").value(content))
                         .andExpect(jsonPath("$.email").doesNotExist())
                         .andReturn()
@@ -317,6 +388,20 @@ class TodosHttpIntegrationTests {
 
     @TestConfiguration(proxyBeanMethods = false)
     static class LocalTestConfiguration {
+        @Bean
+        @ConditionalOnProperty(name = "spring.cache.type", havingValue = "redis")
+        @ServiceConnection
+        PostgreSQLContainer postgres() {
+            return new PostgreSQLContainer("postgres:17");
+        }
+
+        @Bean
+        @ConditionalOnProperty(name = "spring.cache.type", havingValue = "redis")
+        @ServiceConnection(name = "redis")
+        GenericContainer<?> redis() {
+            return new GenericContainer<>("redis:7").withExposedPorts(6379);
+        }
+
         // Hold both requests just before their writes, after any preliminary reads.
         @Bean
         HibernatePropertiesCustomizer synchronizeDeletes() {

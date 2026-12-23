@@ -13,6 +13,7 @@ import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -67,6 +68,17 @@ public class TodosController {
                 .findById(id, principal.getIdToken().getSubject())
                 .map(TodoResponse::from)
                 .orElseThrow(() -> new TodoNotFoundException(id));
+    }
+
+    @PatchMapping("/{id}")
+    @Operation(summary = "Complete or reopen a todo")
+    public TodoResponse updateTodo(
+            @PathVariable Long id,
+            @Valid @RequestBody UpdateTodoRequest request,
+            @AuthenticationPrincipal OidcUser principal) {
+        return TodoResponse.from(
+                todoService.setCompleted(
+                        id, principal.getIdToken().getSubject(), request.completed()));
     }
 
     @DeleteMapping("/{id}")

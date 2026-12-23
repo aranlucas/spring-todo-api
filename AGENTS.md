@@ -1,3 +1,10 @@
+## Local verification
+
+Run `./gradlew check bootJar httpTest` with JDK 21 installed and Docker running.
+Allow about 15 seconds with cached images and dependencies, longer on first pull.
+This checks formatting, tests H2 and disposable PostgreSQL/Redis, and packages the jar.
+It uses mock OIDC principals and does not verify live sign-in or deployment.
+
 ## Scripts: native first
 
 Before adding a script file (`scripts/`, `bin/`, `tools/`, root `*.sh|*.py|*.mjs`) or a package script that runs one, take the first rung that works:
