@@ -1,48 +1,46 @@
 # Spring Todo API
 
 A REST API with shared OIDC login for personal todos, backed by PostgreSQL and Redis.
-See the [API contract](docs/api.md), [operations guide](docs/operations.md), and [feature roadmap](ROADMAP.md).
+Swagger UI is at `/swagger-ui.html` and OpenAPI at `/v3/api-docs`.
 
 ## Run locally
 
 Use Java 21, PostgreSQL, Redis, and [Portless](https://github.com/vercel-labs/portless).
-Copy the configuration and fill in the database, Redis, and shared OIDC values before starting:
 
 ```shell
-cp dev.properties.example dev.properties
-make dev
+cp dev.properties.example dev.properties   # then fill it in; keep it out of Git
+make dev                                   # or ./gradlew bootRun
 ```
 
-`make dev` runs Spring through Portless. Alternatively run `./gradlew bootRun`.
-For browser sign-in, proxy the local server through a reachable HTTPS origin on a
-non-loopback host you control. The shared provider rejects localhost web callbacks.
-For example, replace `todo-dev.example.com` with your actual development host,
-register `https://todo-dev.example.com/login/oauth2/code/sidequest` on a separate
-confidential web client, and start login at
-`https://todo-dev.example.com/oauth2/authorization/sidequest`.
-Use the same origin throughout and configure trusted forwarded headers as described
-in the [operations guide](docs/operations.md).
+The shared provider rejects localhost callbacks, so proxy the server through an HTTPS
+origin on a host you control and use that origin throughout. In the
+[operator console](https://auth.aranlucas.workers.dev/account/operator), create a
+confidential web client per environment with authorization code, PKCE (S256),
+`client_secret_basic`, scopes `openid profile email`, and the callback
+`<origin>/login/oauth2/code/sidequest`. Start login at
+`<origin>/oauth2/authorization/sidequest`.
 
-## Configuration
+`TODO_OWNER_SUBS` lists the shared user IDs allowed in, comma-separated. An empty list
+fails startup, and other signed-in users get `403`.
 
-[dev.properties.example](dev.properties.example) lists the required database, Redis,
-and shared OIDC settings. The app imports `dev.properties` from the working directory;
-keep it ignored and store deployment credentials in the hosting platform's secret store.
+`POST`, `PATCH` and `DELETE` need a session-bound CSRF token as well as the session
+cookie. The service has no endpoint that hands out that token.
 
-## Verify
+## Deploy
 
-Use an installed JDK 21 and a running Docker engine. Gradle does not download the JDK.
-Run the same checks as CI with:
+Set the variables from `dev.properties.example` in the host's secret store.
+`nixpacks.toml` starts the built JAR on `PORT` (8080 by default). The app trusts forwarded
+headers, so the ingress must set them and block client-supplied ones. Readiness does not
+check the database or Redis: use `/actuator/health`, then confirm a login.
+
+## Test
+
+With JDK 21 and a running Docker engine:
 
 ```shell
 ./gradlew check bootJar httpTest
 ```
 
-`check` runs Spotless and the tests with H2 in PostgreSQL mode and an in-memory cache.
-`bootJar` packages the app. `httpTest` reruns the HTTP contracts with PostgreSQL 17
-and Redis 7 on disposable ports, including Flyway migrations, Redis serialization,
-expiry and rollback checks. Spring Boot starts and stops the containers through
-Testcontainers. Docker is required for this task. No local service credentials or
-`TEST_*` settings are needed. Both suites use test OIDC principals.
+`httpTest` starts disposable PostgreSQL and Redis containers. No credentials are needed.
 
 Licensed under the [MIT License](LICENSE).

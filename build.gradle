@@ -113,7 +113,7 @@ spotless {
 		endWithNewline()
 	}
 	format 'markdown', {
-		target 'README.md', 'docs/**/*.md'
+		target 'README.md'
 		trimTrailingWhitespace()
 		endWithNewline()
 	}
