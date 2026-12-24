@@ -9,7 +9,7 @@ This runs the real jar the way the host does. Real sign-in needs the shared Side
 
 ## Launch
 
-Needs Docker, JDK 21, `jq`, and ports 4641 to 4643 free. The jar starts in a temporary directory so it cannot read a developer's `dev.properties`, and every setting is passed explicitly so an exported database URL cannot win.
+Needs Docker, JDK 21, `jq`, and ports 4641 to 4643 free. The jar starts in a temporary directory so it cannot read a developer's `dev.properties`, and every setting is passed explicitly so an exported database URL cannot win. `app` replaces its shell so that `kill $APP` stops the jar itself: always call it with `&` or inside `( )`.
 
 ```sh
 OUT=$(mktemp -d); echo "evidence: $OUT"
@@ -18,9 +18,9 @@ docker run -d --rm --name todo-verify-pg -p 127.0.0.1:4642:5432 -e POSTGRES_PASS
 docker run -d --rm --name todo-verify-redis -p 127.0.0.1:4643:6379 redis:7-alpine
 sql() { docker exec -i todo-verify-pg psql -h 127.0.0.1 -U postgres -d todos -v ON_ERROR_STOP=1 -At "$@"; }
 for i in $(seq 30); do sql -c 'select 1' > /dev/null 2>&1 && break; sleep 1; done
-app() { (cd "$OUT" && exec env -i PATH="$PATH" HOME="$OUT" PORT=4641 REDIS_URL=redis://127.0.0.1:4643 \
+app() { cd "$OUT" && exec env -i PATH="$PATH" HOME="$OUT" PORT=4641 REDIS_URL=redis://127.0.0.1:4643 \
   SPRING_DATASOURCE_URL=jdbc:postgresql://127.0.0.1:4642/todos SPRING_DATASOURCE_USERNAME=postgres SPRING_DATASOURCE_PASSWORD=verify \
-  SIDEQUEST_CLIENT_ID=verify SIDEQUEST_CLIENT_SECRET=verify TODO_OWNER_SUBS=owner-sub "$@" "$JAVA" -jar app.jar); }
+  SIDEQUEST_CLIENT_ID=verify SIDEQUEST_CLIENT_SECRET=verify TODO_OWNER_SUBS=owner-sub "$@" "$JAVA" -jar app.jar; }
 JAVA=$(/usr/libexec/java_home -v 21 2> /dev/null)/bin/java; [ -x "$JAVA" ] || JAVA=$(command -v java)
 "$JAVA" -version 2>&1 | head -1
 ```
@@ -64,7 +64,7 @@ JAVA=$(/usr/libexec/java_home -v 21 2> /dev/null)/bin/java; [ -x "$JAVA" ] || JA
    docker pause todo-verify-redis; curl -s -m 90 -w ' %{http_code}\n' $T/actuator/health
    docker unpause todo-verify-redis; code --retry 10 --retry-delay 1 $T/actuator/health
    kill $APP; wait $APP
-   app TODO_OWNER_SUBS=' , ' > "$OUT/refused.log" 2>&1; echo "exit $?"; grep -o 'TODO_OWNER_SUBS requires.*' "$OUT/refused.log" | head -1
+   (app TODO_OWNER_SUBS=' , ') > "$OUT/refused.log" 2>&1; echo "exit $?"; grep -o 'TODO_OWNER_SUBS requires.*' "$OUT/refused.log" | head -1
    ```
 
 5. Signed-in todos: `./gradlew httpTest` calls the controllers on real PostgreSQL and Redis with a test principal. If you changed one, add the case that would break it there: another owner's ID (404), blank or 256-character content (400), `{"completed":null}` (400), a repeated delete (404).
@@ -77,6 +77,7 @@ JAVA=$(/usr/libexec/java_home -v 21 2> /dev/null)/bin/java; [ -x "$JAVA" ] || JA
 
 ```sh
 kill $APP 2>/dev/null; docker rm -f todo-verify-pg todo-verify-redis
+lsof -nP -iTCP:4641 -sTCP:LISTEN   # expect nothing
 ```
 
 ## Report
