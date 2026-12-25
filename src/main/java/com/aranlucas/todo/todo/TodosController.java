@@ -4,8 +4,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.data.core.PropertyReferenceException;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.data.web.SortDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -40,7 +40,7 @@ public class TodosController {
     @Operation(
             summary = "Retrieve all todos",
             description = "Retrieve the authenticated user's todos")
-    public Page<TodoResponse> allTodos(
+    public Slice<TodoResponse> allTodos(
             @SortDefault(sort = "id") Pageable pageable,
             @AuthenticationPrincipal OidcUser principal) {
         return todoService
