@@ -10,8 +10,8 @@ spring:
     hikari:
       connection-timeout: 10000
       data-source-properties:
-        # Seconds. Without it, a database that stops answering holds every request and the health
-        # check forever. Migrations use the same limit: raise it for one that needs longer.
+        # Seconds. Without it, the health check hangs when the database stops answering. It also
+        # ends slow queries, and a migration statement that takes longer stops the start.
         socketTimeout: 10
   flyway:
     baseline-on-migrate: true
