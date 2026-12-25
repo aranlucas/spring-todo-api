@@ -30,7 +30,14 @@ Preconditions: the helpers from [README.md](README.md).
    (DB=postgres; sql -c 'alter database todos allow_connections true'); code --retry 20 --retry-delay 1 "$URL/actuator/health"
    ```
 
-3. Start a second jar without owners, then without a client secret. Expect `exit 1` twice, and the messages `TODO_OWNER_SUBS requires valid shared subjects` and `SIDEQUEST_CLIENT_SECRET is required`.
+3. Pause the database, so that it is silent instead of closed. Expect `503` within about 20 seconds, twice, then `200` after it resumes.
+
+   ```sh
+   gate && dk pause "$PG"; for i in 1 2; do code -m 60 "$URL/actuator/health"; done
+   gate && dk unpause "$PG"; code --retry 20 --retry-delay 1 "$URL/actuator/health"
+   ```
+
+4. Start a second jar without owners, then without a client secret. Expect `exit 1` twice, and the messages `TODO_OWNER_SUBS requires valid shared subjects` and `SIDEQUEST_CLIENT_SECRET is required`.
 
    ```sh
    refused TODO_OWNER_SUBS=' , '; grep -o 'TODO_OWNER_SUBS requires.*' "$EVIDENCE/refused.log" | head -1
@@ -39,4 +46,4 @@ Preconditions: the helpers from [README.md](README.md).
 
 ## Gotchas
 
-- Health waits for a timeout while Redis or the database is away. An answer can take up to a minute.
+- Health waits for a timeout while Redis or the database is away. An answer can take up to a minute for Redis, and about 20 seconds for the database.
