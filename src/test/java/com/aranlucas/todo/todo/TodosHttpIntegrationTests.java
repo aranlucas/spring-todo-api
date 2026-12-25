@@ -1,6 +1,7 @@
 package com.aranlucas.todo.todo;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -11,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import jakarta.persistence.EntityManagerFactory;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -70,6 +72,9 @@ class TodosHttpIntegrationTests {
     @Autowired private TodoService service;
     @Autowired private PlatformTransactionManager transactionManager;
 
+    @Autowired(required = false)
+    private PostgreSQLContainer postgres;
+
     @BeforeEach
     void resetTodos() {
         repository.deleteAll();
@@ -86,6 +91,23 @@ class TodosHttpIntegrationTests {
         mvc.perform(get("/todos/{id}", id).with(as(OWNER)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content").value("Redis serialization and expiry"));
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "spring.cache.type", matches = "redis")
+    void healthAnswersWhenTheDatabaseGoesSilent() throws Exception {
+        var docker = postgres.getDockerClient();
+        docker.pauseContainerCmd(postgres.getContainerId()).exec();
+        try {
+            assertTimeoutPreemptively(
+                    Duration.ofSeconds(30),
+                    () ->
+                            mvc.perform(get("/actuator/health"))
+                                    .andExpect(status().isServiceUnavailable()));
+        } finally {
+            docker.unpauseContainerCmd(postgres.getContainerId()).exec();
+        }
+        mvc.perform(get("/actuator/health")).andExpect(status().isOk());
     }
 
     @Test

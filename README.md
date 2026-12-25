@@ -24,7 +24,8 @@ confidential web client per environment with authorization code, PKCE (S256),
 fails startup, and other signed-in users get `403`.
 
 `POST`, `PATCH` and `DELETE` need a session-bound CSRF token as well as the session
-cookie. The service has no endpoint that hands out that token.
+cookie. `GET /logout` returns a form with that token in its `_csrf` field; send it as the
+`X-CSRF-TOKEN` header.
 
 ## Deploy
 
