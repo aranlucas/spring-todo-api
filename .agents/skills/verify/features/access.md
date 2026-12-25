@@ -23,14 +23,14 @@ sql -c 'select id, content, completed from todos'
 1. Read the list and one todo. Expect `302` twice.
 
    ```sh
-   code "$URL/todos"; code "$URL/todos/1"
+   status_of "$URL/todos"; status_of "$URL/todos/1"
    ```
 
 2. Create, complete and delete without a session. Expect `403` three times, and the row exactly as before.
 
    ```sh
-   code -H 'content-type: application/json' -d '{"content":"x"}' "$URL/todos"
-   code -X PATCH -H 'content-type: application/json' -d '{"completed":true}' "$URL/todos/1"; code -X DELETE "$URL/todos/1"
+   status_of -H 'content-type: application/json' -d '{"content":"x"}' "$URL/todos"
+   status_of -X PATCH -H 'content-type: application/json' -d '{"completed":true}' "$URL/todos/1"; status_of -X DELETE "$URL/todos/1"
    sql -c 'select id, content, completed from todos'
    ```
 
@@ -39,14 +39,14 @@ sql -c 'select id, content, completed from todos'
    ```sh
    gate && web -D "$EVIDENCE/logout.head" "$URL/logout" > "$EVIDENCE/logout.html"
    cookie=$(sed -n 's/^Set-Cookie: \(JSESSIONID=[^;]*\).*/\1/p' "$EVIDENCE/logout.head"); token=$(sed -n 's/.*name="_csrf"[^>]*value="\([^"]*\)".*/\1/p' "$EVIDENCE/logout.html"); echo "token length ${#token}"
-   code -H "Cookie: $cookie" -H "X-CSRF-TOKEN: $token" -H 'content-type: application/json' -d '{"content":"x"}' "$URL/todos"
-   code -X DELETE -H "Cookie: $cookie" -H "X-CSRF-TOKEN: $token" "$URL/todos/1"; sql -c 'select id, content, completed from todos'
+   status_of -H "Cookie: $cookie" -H "X-CSRF-TOKEN: $token" -H 'content-type: application/json' -d '{"content":"x"}' "$URL/todos"
+   status_of -X DELETE -H "Cookie: $cookie" -H "X-CSRF-TOKEN: $token" "$URL/todos/1"; sql -c 'select id, content, completed from todos'
    ```
 
 4. Ask for build details and for an endpoint that is not exposed. Expect `302` twice.
 
    ```sh
-   code "$URL/actuator/info"; code "$URL/actuator/env"
+   status_of "$URL/actuator/info"; status_of "$URL/actuator/env"
    ```
 
 5. Read the public API description. Expect the two paths with their methods.

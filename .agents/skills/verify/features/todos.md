@@ -18,7 +18,7 @@ Call `/todos` with a signed-in session and its CSRF token.
 
 Preconditions: the helpers from [README.md](README.md).
 
-1. Run the HTTP contracts on their own PostgreSQL and Redis containers, with a test principal. Expect `exit 0`, then a line with `tests="24"`, `skipped="0"`, `failures="0"` and `errors="0"`.
+1. Run the HTTP contracts on their own PostgreSQL and Redis containers, with a test principal. Expect `exit 0`, then a line with `tests="25"`, `skipped="0"`, `failures="0"` and `errors="0"`.
 
    ```sh
    gate && { gradle httpTest > "$EVIDENCE/httptest.log" 2>&1; echo "exit $?"; grep -o '<testsuite .*errors="[0-9]*"' "$COPY"/build/test-results/httpTest/*.xml; }
