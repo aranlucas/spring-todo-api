@@ -226,12 +226,14 @@ class TodosHttpIntegrationTests {
 
         mvc.perform(get("/todos").param("size", "1").with(as(OWNER)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.last").value(false))
+                .andExpect(jsonPath("$.totalElements").doesNotExist())
                 .andExpect(jsonPath("$.content.length()").value(1))
                 .andExpect(jsonPath("$.content[0].id").value(first))
                 .andExpect(jsonPath("$.content[0].email").doesNotExist());
         mvc.perform(get("/todos").param("page", "1").param("size", "1").with(as(OWNER)))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.last").value(true))
                 .andExpect(jsonPath("$.content[0].id").value(second));
         mvc.perform(get("/todos").param("size", "1000").with(as(OWNER)))
                 .andExpect(status().isOk())
