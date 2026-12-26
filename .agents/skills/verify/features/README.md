@@ -16,11 +16,11 @@ Launch and Doctor from [SKILL.md](../SKILL.md) passed in this shell. Then paste 
 sql() { gate && db "$@"; }
 web() { gate && iso curl -s "$@"; }
 status_of() { web -o /dev/null -w '%{http_code}\n' "$@"; }
-stop_app() { gate && { kill "$APP"; wait "$APP"; CHECKED=; }; }
-restart() { gate || return 1; [ "$1" = todos ] || dk exec "$PG" createdb -h 127.0.0.1 -U postgres "$1" || return 1; stop_app; start "$1" && doctor; }
+stop_app() { gate && processes require "$APP" && processes stop && CHECKED=; }
+restart() { gate || return 1; [ "$1" = todos ] || dk exec "$PG" createdb -h 127.0.0.1 -U postgres "$1" || return 1; stop_app && start "$1" && doctor; }
 refused() {
   local p i; gate || return 1; app "$@" > "$EVIDENCE/refused.log" 2>&1 < /dev/null & p=$!
-  for i in $(seq 60); do kill -0 "$p" 2> /dev/null || break; sleep 1; done; kill "$p" 2> /dev/null && echo "FAILED: it started"; wait "$p"; echo "exit $?"
+  for i in $(seq 60); do kill -0 "$p" 2> /dev/null || break; sleep 1; done; if kill -0 "$p" 2> /dev/null; then processes stop "$p" || return 1; echo "FAILED: it started"; fi; wait "$p"; echo "exit $?"
 }
 ```
 
