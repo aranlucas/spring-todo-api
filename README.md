@@ -1,7 +1,8 @@
 # Spring Todo API
 
-A REST API with shared OIDC login for personal todos, backed by PostgreSQL and Redis.
-Swagger UI is at `/swagger-ui.html` and OpenAPI at `/v3/api-docs`.
+Manage personal tasks through a Spring REST API backed by PostgreSQL and Redis. Users sign in through shared OIDC. After starting the server, explore requests in Swagger UI at `/swagger-ui.html` or read the OpenAPI definition at `/v3/api-docs`.
+
+![A checked task card between two stacks of green cards.](docs/images/cover.jpg)
 
 ## Run locally
 
@@ -14,7 +15,7 @@ make dev                                   # or ./gradlew bootRun
 
 The shared provider rejects localhost callbacks, so proxy the server through an HTTPS
 origin on a host you control and use that origin throughout. In the
-[operator console](https://auth.aranlucas.workers.dev/account/operator), create a
+[operator console](https://auth.lucasarango.space/account/operator), create a
 confidential web client per environment with authorization code, PKCE (S256),
 `client_secret_basic`, scopes `openid profile email`, and the callback
 `<origin>/login/oauth2/code/sidequest`. Start login at
