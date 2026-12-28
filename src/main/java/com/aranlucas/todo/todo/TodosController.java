@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/todos")
@@ -39,10 +40,16 @@ public class TodosController {
     @GetMapping
     @Operation(
             summary = "Retrieve all todos",
-            description = "Retrieve the authenticated user's todos")
+            description =
+                    "Retrieve the authenticated user's todos. The zero-based page number times the"
+                            + " effective page size must not exceed 2,147,483,647.")
     public Slice<TodoResponse> allTodos(
             @SortDefault(sort = "id") Pageable pageable,
             @AuthenticationPrincipal OidcUser principal) {
+        // JPA accepts only int offsets, while Pageable calculates the offset as a long.
+        if (pageable.getOffset() > Integer.MAX_VALUE) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Page offset is too large");
+        }
         return todoService
                 .findAll(principal.getIdToken().getSubject(), pageable)
                 .map(TodoResponse::from);
