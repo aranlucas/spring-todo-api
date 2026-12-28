@@ -317,6 +317,21 @@ class TodosHttpIntegrationTests {
     }
 
     @Test
+    void rejectsOffsetsBeyondTheJpaLimit() throws Exception {
+        mvc.perform(get("/todos").param("page", "1073741824").param("size", "2").with(as(OWNER)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void acceptsTheLargestJpaOffset() throws Exception {
+        mvc.perform(get("/todos").param("page", "2147483647").param("size", "1").with(as(OWNER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.number").value(Integer.MAX_VALUE))
+                .andExpect(jsonPath("$.content").isEmpty())
+                .andExpect(jsonPath("$.last").value(true));
+    }
+
+    @Test
     void rejectsUnknownSortProperties() throws Exception {
         mvc.perform(get("/todos").param("sort", "doesNotExist").with(as(OWNER)))
                 .andExpect(status().isBadRequest());
