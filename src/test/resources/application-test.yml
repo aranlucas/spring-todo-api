@@ -3,11 +3,7 @@ spring:
     url: jdbc:h2:mem:todo-test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1
     username: sa
     password: ""
-  flyway:
-    enabled: true
   jpa:
-    hibernate:
-      ddl-auto: validate
     properties:
       hibernate.generate_statistics: true
   cache:
