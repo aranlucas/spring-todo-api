@@ -3,15 +3,15 @@ package com.aranlucas.todo.todo;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import org.springframework.data.core.PropertyReferenceException;
+import java.util.Set;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.web.SortDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -27,28 +27,33 @@ import org.springframework.web.server.ResponseStatusException;
 @Tag(name = "Todos", description = "Todo management APIs")
 public class TodosController {
 
+    private static final Set<String> SORT_PROPERTIES = Set.of("id", "content", "completed");
+
     private final TodoService todoService;
 
     public TodosController(TodoService todoService) {
         this.todoService = todoService;
     }
 
-    @ExceptionHandler(PropertyReferenceException.class)
-    @ResponseStatus(HttpStatus.BAD_REQUEST)
-    public void invalidSortProperty() {}
-
     @GetMapping
     @Operation(
             summary = "Retrieve all todos",
             description =
                     "Retrieve the authenticated user's todos. The zero-based page number times the"
-                            + " effective page size must not exceed 2,147,483,647.")
+                            + " effective page size must not exceed 2,147,483,647. Sort by id,"
+                            + " content or completed; only content accepts ignorecase.")
     public Slice<TodoResponse> allTodos(
             @SortDefault(sort = "id") Pageable pageable,
             @AuthenticationPrincipal OidcUser principal) {
         // JPA accepts only int offsets, while Pageable calculates the offset as a long.
         if (pageable.getOffset() > Integer.MAX_VALUE) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Page offset is too large");
+        }
+        for (Sort.Order order : pageable.getSort()) {
+            if (!SORT_PROPERTIES.contains(order.getProperty())
+                    || order.isIgnoreCase() && !order.getProperty().equals("content")) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported sort");
+            }
         }
         return todoService
                 .findAll(principal.getIdToken().getSubject(), pageable)

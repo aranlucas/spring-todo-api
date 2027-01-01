@@ -13,11 +13,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import jakarta.persistence.EntityManagerFactory;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.hibernate.SessionFactory;
@@ -48,6 +51,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -62,6 +67,7 @@ class TodosHttpIntegrationTests {
     private static final String OWNER = "owner-sub";
     private static final String OTHER = "other-sub";
     private static final ThreadLocal<CountDownLatch> pendingDeletes = new ThreadLocal<>();
+    private static final ThreadLocal<Runnable> beforeUpdate = new ThreadLocal<>();
 
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper objectMapper;
@@ -226,6 +232,53 @@ class TodosHttpIntegrationTests {
         mvc.perform(get("/todos/{id}", id).with(as(OWNER))).andExpect(status().isNotFound());
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void updatingATodoThatAnotherRequestJustDeletedReturnsNotFound(boolean completed)
+            throws Exception {
+        long id = createTodo(OWNER, "Delete before the update");
+        var deleted = new AtomicBoolean();
+        beforeUpdate.set(() -> {
+            onAnotherThread(() -> service.deleteById(id, OWNER));
+            deleted.set(true);
+        });
+        try {
+            mvc.perform(completion(id, OWNER, "{\"completed\":" + completed + "}").with(csrf()))
+                    .andExpect(status().isNotFound());
+        } finally {
+            beforeUpdate.remove();
+        }
+        assertThat(deleted).isTrue();
+        mvc.perform(get("/todos/{id}", id).with(as(OWNER))).andExpect(status().isNotFound());
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "spring.cache.type", matches = "redis")
+    void overlappingUpdatesLeaveTheLastCommittedStateReadable() throws Exception {
+        long id = createTodo(OWNER, "Complete, then reopen");
+        new TransactionTemplate(transactionManager)
+                .executeWithoutResult(transaction -> {
+                    // Runs after this commit, before the first update touches the cache.
+                    TransactionSynchronizationManager.registerSynchronization(
+                            new TransactionSynchronization() {
+                                @Override
+                                public void afterCommit() {
+                                    onAnotherThread(() -> service.setCompleted(id, OWNER, false));
+                                }
+                            });
+                    service.setCompleted(id, OWNER, true);
+                });
+
+        assertThat(repository.findById(id).orElseThrow().isCompleted()).isFalse();
+        mvc.perform(get("/todos/{id}", id).with(as(OWNER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.completed").value(false));
+    }
+
+    private static void onAnotherThread(Runnable work) {
+        CompletableFuture.runAsync(work).orTimeout(10, TimeUnit.SECONDS).join();
+    }
+
     @Test
     void populatesTheOwnerCacheWhenCreatingATodo() throws Exception {
         long id = createTodo(OWNER, "Cached on creation");
@@ -262,9 +315,50 @@ class TodosHttpIntegrationTests {
                 .andExpect(jsonPath("$.size").value(100));
     }
 
+    @Test
+    void pagesThroughTiedSortValuesWithoutRepeatingOrSkippingTodos() throws Exception {
+        var created = new ArrayList<Long>();
+        for (int i = 0; i < 60; i++) created.add(createTodo(OWNER, "Todo " + i));
+
+        var listed = new ArrayList<Long>();
+        for (int page = 0; page < 6; page++) {
+            var response =
+                    mvc.perform(
+                                    get("/todos")
+                                            .param("sort", "completed")
+                                            .param("size", "10")
+                                            .param("page", String.valueOf(page))
+                                            .with(as(OWNER)))
+                            .andExpect(status().isOk())
+                            .andReturn()
+                            .getResponse()
+                            .getContentAsString();
+            for (var todo : objectMapper.readTree(response).get("content")) {
+                listed.add(todo.get("id").asLong());
+            }
+        }
+        assertThat(listed).containsExactlyInAnyOrderElementsOf(created);
+    }
+
+    @Test
+    void sortsByContentInTheRequestedDirectionIgnoringCase() throws Exception {
+        for (String content : List.of("b", "C", "a")) createTodo(OWNER, content);
+        mvc.perform(get("/todos").param("sort", "content,desc,ignorecase").with(as(OWNER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].content").value("C"))
+                .andExpect(jsonPath("$.content[1].content").value("b"))
+                .andExpect(jsonPath("$.content[2].content").value("a"));
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"{}", "{\"content\":\"\"}", "{\"content\":\"   \"}"})
-    void rejectsMissingOrBlankContentBeforeSaving(String body) throws Exception {
+    @ValueSource(
+            strings = {
+                "{}",
+                "{\"content\":\"\"}",
+                "{\"content\":\"   \"}",
+                "{\"content\":\"PostgreSQL cannot store \\u0000\"}"
+            })
+    void rejectsUnusableContentBeforeSaving(String body) throws Exception {
         mvc.perform(
                         post("/todos")
                                 .with(as(OWNER))
@@ -331,9 +425,11 @@ class TodosHttpIntegrationTests {
                 .andExpect(jsonPath("$.last").value(true));
     }
 
-    @Test
-    void rejectsUnknownSortProperties() throws Exception {
-        mvc.perform(get("/todos").param("sort", "doesNotExist").with(as(OWNER)))
+    @ParameterizedTest
+    @ValueSource(
+            strings = {"doesNotExist", "class", "id;x", "id,ignorecase", "completed,ignorecase"})
+    void rejectsUnusableSorts(String sort) throws Exception {
+        mvc.perform(get("/todos").param("sort", sort).with(as(OWNER)))
                 .andExpect(status().isBadRequest());
     }
 
@@ -446,6 +542,11 @@ class TodosHttpIntegrationTests {
         HibernatePropertiesCustomizer synchronizeDeletes() {
             StatementInspector inspector =
                     sql -> {
+                        var update = beforeUpdate.get();
+                        if (update != null && sql.startsWith("update todos")) {
+                            beforeUpdate.remove();
+                            update.run();
+                        }
                         var ready = pendingDeletes.get();
                         if (ready != null && sql.startsWith("delete from todos")) {
                             ready.countDown();

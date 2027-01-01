@@ -4,8 +4,10 @@ import java.util.Optional;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.CachePut;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,7 +22,10 @@ public class TodoService {
 
     @Transactional(readOnly = true)
     public Slice<Todo> findAll(String ownerSub, Pageable pageable) {
-        return todoRepository.findByOwnerSub(ownerSub, pageable);
+        // Without a unique last key, todos with equal sort values can move between pages.
+        var sort = pageable.getSort().and(Sort.by("id"));
+        return todoRepository.findByOwnerSub(
+                ownerSub, PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), sort));
     }
 
     @Transactional
@@ -35,15 +40,15 @@ public class TodoService {
         return todoRepository.findByIdAndOwnerSub(id, ownerSub);
     }
 
+    // Evict instead of put: overlapping requests can reach the cache in a different order than they
+    // committed, and a late put would bring back an older state.
     @Transactional
-    @CachePut(cacheNames = "todosBySub", key = "{#ownerSub, #id}")
+    @CacheEvict(cacheNames = "todosBySub", key = "{#ownerSub, #id}")
     public Todo setCompleted(Long id, String ownerSub, boolean completed) {
-        Todo todo =
-                todoRepository
-                        .findByIdAndOwnerSub(id, ownerSub)
-                        .orElseThrow(() -> new TodoNotFoundException(id));
-        todo.setCompleted(completed);
-        return todo;
+        if (todoRepository.setCompletedByIdAndOwnerSub(id, ownerSub, completed) == 0) {
+            throw new TodoNotFoundException(id);
+        }
+        return todoRepository.findByIdAndOwnerSub(id, ownerSub).orElseThrow();
     }
 
     @Transactional

@@ -44,10 +44,6 @@ public class Todo implements Serializable {
         return completed;
     }
 
-    void setCompleted(boolean completed) {
-        this.completed = completed;
-    }
-
     public String getOwnerSub() {
         return ownerSub;
     }
