@@ -28,7 +28,7 @@ import org.springframework.util.Assert;
 @EnableWebSecurity
 public class SecurityConfig {
 
-    private static final String ISSUER = "https://auth.aranlucas.workers.dev/api/auth";
+    private static final String ISSUER = "https://auth.lucasarango.space/api/auth";
 
     @Bean
     ClientRegistrationRepository clients(

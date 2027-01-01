@@ -2,8 +2,11 @@ package com.aranlucas.todo.security;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.aranlucas.todo.todo.Todo;
+import com.aranlucas.todo.todo.TodoRepository;
 import com.nimbusds.jose.*;
 import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jose.jwk.*;
@@ -43,7 +46,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class LoginTests {
-    static final String ISSUER = "https://auth.aranlucas.workers.dev/api/auth";
+    static final String ISSUER = "https://auth.lucasarango.space/api/auth";
     static HttpServer server;
     static RSAKey key;
     static volatile String response;
@@ -52,6 +55,7 @@ class LoginTests {
     static final String DEV = "https://todo-dev.example.com";
     static final String CALLBACK = "/login/oauth2/code/sidequest";
     @Autowired MockMvc mvc;
+    @Autowired TodoRepository todos;
 
     @TestConfiguration(proxyBeanMethods = false)
     static class Provider {
@@ -224,6 +228,19 @@ class LoginTests {
                         scenario.equals("valid") ? status().isOk() : status().is3xxRedirection());
     }
 
+    @Test
+    void signInFindsTodosStoredForTheSameSubject() throws Exception {
+        var existing = todos.save(new Todo("Saved before the sign-in host moved", "owner-sub"));
+        try {
+            var session = login("valid", "openid profile email");
+            mvc.perform(get("/todos/" + existing.getId()).session(session))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content").value(existing.getContent()));
+        } finally {
+            todos.delete(existing);
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"profile email", "openid email", "openid profile"})
     void rejectsIncompleteGrantBeforeUserInfo(String granted) throws Exception {
@@ -270,9 +287,9 @@ class LoginTests {
                                 switch (scenario) {
                                     case "issuer" -> ISSUER + "/other";
                                     case "uppercaseScheme" ->
-                                            "HTTPS://auth.aranlucas.workers.dev/api/auth";
+                                            "HTTPS://auth.lucasarango.space/api/auth";
                                     case "defaultPort" ->
-                                            "https://auth.aranlucas.workers.dev:443/api/auth";
+                                            "https://auth.lucasarango.space:443/api/auth";
                                     case "trailingSlash" -> ISSUER + "/";
                                     default -> ISSUER;
                                 })
