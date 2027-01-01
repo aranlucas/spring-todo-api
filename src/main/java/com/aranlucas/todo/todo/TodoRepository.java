@@ -15,6 +15,10 @@ public interface TodoRepository extends JpaRepository<Todo, Long> {
     Optional<Todo> findByIdAndOwnerSub(Long id, String ownerSub);
 
     @Modifying
+    @Query("update Todo t set t.completed = :completed where t.id = :id and t.ownerSub = :ownerSub")
+    int setCompletedByIdAndOwnerSub(Long id, String ownerSub, boolean completed);
+
+    @Modifying
     @Query("delete from Todo t where t.id = :id and t.ownerSub = :ownerSub")
     int deleteByIdAndOwnerSub(Long id, String ownerSub);
 }
